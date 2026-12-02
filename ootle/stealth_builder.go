@@ -203,15 +203,23 @@ func (b *StealthTransferBuilder) Intent(fee uint64) (StealthTransferIntent, erro
 		}
 	}
 
+	inputs := append([]StealthTransferInput(nil), b.inputs...)
+	outputs := append([]StealthOutputSpec(nil), b.outputs...)
+	var minEpoch *uint64
+	if b.minEpoch != nil {
+		e := *b.minEpoch
+		minEpoch = &e
+	}
+
 	return StealthTransferIntent{
 		FromAccount:          b.from,
 		ResourceAddress:      b.resource,
 		Fee:                  fee,
-		Inputs:               b.inputs,
-		Outputs:              b.outputs,
+		Inputs:               inputs,
+		Outputs:              outputs,
 		RevealedInputAmount:  b.revealedInput,
 		RevealedOutputAmount: b.revealedOutput,
-		MinEpoch:             b.minEpoch,
+		MinEpoch:             minEpoch,
 		MaxEpoch:             b.maxEpoch,
 		DryRun:               b.dryRun,
 		PayFeeFromRevealed:   b.payFeeFromRevealed,
