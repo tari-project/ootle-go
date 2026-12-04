@@ -37,6 +37,42 @@ func TestU128(t *testing.T) {
 	}
 }
 
+func TestU128UnmarshalStrictAndOverwritesReceiver(t *testing.T) {
+	reused := U128{Hi: 9, Lo: 42}
+	if err := json.Unmarshal([]byte(`{"hi":0,"lo":7}`), &reused); err != nil {
+		t.Fatalf("valid U128 unmarshal failed: %v", err)
+	}
+	if reused != (U128{Hi: 0, Lo: 7}) {
+		t.Fatalf("reused U128 = %+v, want {Hi:0 Lo:7}", reused)
+	}
+
+	badInputs := []struct {
+		name string
+		raw  string
+	}{
+		{"null literal", `null`},
+		{"empty object", `{}`},
+		{"missing hi", `{"lo":5}`},
+		{"missing lo", `{"hi":1}`},
+		{"null hi", `{"hi":null,"lo":5}`},
+		{"null lo", `{"hi":1,"lo":null}`},
+		{"uppercase keys", `{"HI":1,"LO":2}`},
+		{"extra field", `{"hi":1,"lo":2,"extra":3}`},
+		{"negative word", `{"hi":0,"lo":-1}`},
+		{"string word", `{"hi":0,"lo":"5"}`},
+		{"bare number", `5`},
+	}
+	for _, tc := range badInputs {
+		sentinel := U128{Hi: 3, Lo: 4}
+		if err := json.Unmarshal([]byte(tc.raw), &sentinel); err == nil {
+			t.Errorf("%s (%s): expected error, got %+v", tc.name, tc.raw, sentinel)
+		}
+		if sentinel != (U128{Hi: 3, Lo: 4}) {
+			t.Errorf("%s (%s): mutated receiver on error to %+v", tc.name, tc.raw, sentinel)
+		}
+	}
+}
+
 // The builder sums revealed buckets at 128 bits: two max-u64 outputs reconcile with a matching
 // total, which a u64 sum would have wrapped.
 func TestStealthBuilder_RevealedSumIs128Bit(t *testing.T) {

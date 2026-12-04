@@ -318,3 +318,48 @@ func TestManualCoSigning_AuthorizerSet(t *testing.T) {
 		wantCode(t, "SealWithAuth missing a co-signer", err, "VALIDATION")
 	})
 }
+
+func TestManualCoSigning_NilClientAndNULBoundaryGuards(t *testing.T) {
+	f := loadCosignFixture(t, "seal_with_auth.json")
+
+	var nilClient *Client
+	if _, err := nilClient.PrepareCosign(context.Background(), f.Input.Intent); err == nil {
+		t.Fatal("PrepareCosign on nil *Client must error rather than panic")
+	} else {
+		wantCode(t, "PrepareCosign(nil *Client)", err, "INVALID")
+	}
+
+	noTransport := NewClient(nil, WithNetwork(f.Input.Network))
+	if _, err := noTransport.PrepareCosign(context.Background(), f.Input.Intent); err == nil {
+		t.Fatal("PrepareCosign on Client with nil transport must error rather than panic")
+	} else {
+		wantCode(t, "PrepareCosign(nil transport)", err, "INVALID")
+	}
+
+	sealer, _ := cosignSealer(t)
+	record, err := sealer.UnsignedRecord([]string{cosignSignerPublicKey})
+	if err != nil {
+		t.Fatalf("UnsignedRecord: %v", err)
+	}
+
+	// Trailing NUL bytes in record, seal PK, or signer secret must not be silently truncated.
+	_, err = AddSignature(f.Input.Network, record+"\x00trailing", f.Input.CosignSealPK, f.Input.CosignSignerSecret)
+	wantCode(t, "AddSignature record with NUL", err, "PARSE")
+
+	_, err = AddSignature(f.Input.Network, record, f.Input.CosignSealPK+"\x00trailing", f.Input.CosignSignerSecret)
+	wantCode(t, "AddSignature sealPK with NUL", err, "PARSE")
+
+	_, err = AddSignature(f.Input.Network, record, f.Input.CosignSealPK, f.Input.CosignSignerSecret+"\x00trailing")
+	wantCode(t, "AddSignature signerSecret with NUL", err, "KEY")
+
+	// MainSigner containing NUL must fail UnsignedRecord (borrowing) and consume sealer on SealWithAuth.
+	sealer.SetMainSigner(cosignSignerPublicKey + "\x00trailing")
+	_, err = sealer.UnsignedRecord([]string{cosignSignerPublicKey})
+	wantCode(t, "UnsignedRecord mainSigner with NUL", err, "PARSE")
+
+	_, err = sealer.SealWithAuth(f.Input.Keys, nil)
+	wantCode(t, "SealWithAuth mainSigner with NUL", err, "PARSE")
+
+	_, err = sealer.SealWithAuth(f.Input.Keys, nil)
+	wantCode(t, "second SealWithAuth after NUL failure", err, "INTERNAL")
+}

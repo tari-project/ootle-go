@@ -68,6 +68,9 @@ type CosignSealer struct {
 //
 // The intent's Inputs must be empty (the resolved path), exactly as SendPublicTransfer requires.
 func (c *Client) PrepareCosign(ctx context.Context, intent PublicTransferIntent) (*CosignSealer, error) {
+	if c == nil || c.transport == nil {
+		return nil, &Error{Code: "INVALID", Message: "PrepareCosign requires a non-nil Client and Transport"}
+	}
 	network := c.network
 	netByte, nErr := resolveNetworkByte(network)
 	if nErr != nil {
@@ -167,8 +170,11 @@ func (s *CosignSealer) SealWithAuth(keys PublicTransferKeys, authorizations []Au
 	if s == nil || s.handle == nil {
 		return out, &Error{Code: "INTERNAL", Message: "SealWithAuth called on a closed/consumed CosignSealer"}
 	}
+	h := s.handle
+	s.handle = nil // the seal consumes it on every path below.
 	keysJSON, err := json.Marshal(keys)
 	if err != nil {
+		cffi.FreeHandle(h)
 		return out, &Error{Code: "ENCODING", Message: fmt.Sprintf("marshal keys: %v", err)}
 	}
 	if authorizations == nil {
@@ -176,10 +182,9 @@ func (s *CosignSealer) SealWithAuth(keys PublicTransferKeys, authorizations []Au
 	}
 	authsJSON, err := json.Marshal(authorizations)
 	if err != nil {
+		cffi.FreeHandle(h)
 		return out, &Error{Code: "ENCODING", Message: fmt.Sprintf("marshal authorizations: %v", err)}
 	}
-	h := s.handle
-	s.handle = nil // the seal consumes it.
 	encodedJSON, cerr := cffi.SealAndEncodeWithAuth(h, string(keysJSON), string(authsJSON), s.mainSigner)
 	if cerr != nil {
 		return out, fromCffiError(cerr)

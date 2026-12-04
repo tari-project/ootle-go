@@ -31,6 +31,7 @@ import "C"
 
 import (
 	"fmt"
+	"strings"
 	"sync"
 	"unsafe"
 )
@@ -142,9 +143,15 @@ func BuildAndEncodePublicTransfer(networkByte uint8, intentJSON, keysJSON string
 	if err := ensureABI(); err != nil {
 		return "", err
 	}
-	cIntent := C.CString(intentJSON)
+	cIntent, err := cString(intentJSON, "intent_json", "PARSE")
+	if err != nil {
+		return "", err
+	}
 	defer C.free(unsafe.Pointer(cIntent))
-	cKeys := C.CString(keysJSON)
+	cKeys, err := cString(keysJSON, "keys_json", "PARSE")
+	if err != nil {
+		return "", err
+	}
 	defer C.free(unsafe.Pointer(cKeys))
 
 	env := consume(C.ootle_build_and_encode_public_transfer(C.uint8_t(networkByte), cIntent, cKeys))
@@ -161,7 +168,10 @@ func BuildUnsigned(networkByte uint8, intentJSON string) (*Handle, string, error
 	if err := ensureABI(); err != nil {
 		return nil, "", err
 	}
-	cIntent := C.CString(intentJSON)
+	cIntent, err := cString(intentJSON, "intent_json", "PARSE")
+	if err != nil {
+		return nil, "", err
+	}
 	defer C.free(unsafe.Pointer(cIntent))
 
 	env := consume(C.ootle_build_unsigned(C.uint8_t(networkByte), cIntent))
@@ -184,7 +194,10 @@ func BuildUnsignedInstructions(networkByte uint8, intentJSON string) (*Handle, s
 	if err := ensureABI(); err != nil {
 		return nil, "", err
 	}
-	cIntent := C.CString(intentJSON)
+	cIntent, err := cString(intentJSON, "intent_json", "PARSE")
+	if err != nil {
+		return nil, "", err
+	}
 	defer C.free(unsafe.Pointer(cIntent))
 
 	env := consume(C.ootle_build_unsigned_instructions(C.uint8_t(networkByte), cIntent))
@@ -206,7 +219,10 @@ func BuildFaucetClaim(networkByte uint8, intentJSON string) (*Handle, string, er
 	if err := ensureABI(); err != nil {
 		return nil, "", err
 	}
-	cIntent := C.CString(intentJSON)
+	cIntent, err := cString(intentJSON, "intent_json", "PARSE")
+	if err != nil {
+		return nil, "", err
+	}
 	defer C.free(unsafe.Pointer(cIntent))
 
 	env := consume(C.ootle_build_faucet_claim(C.uint8_t(networkByte), cIntent))
@@ -225,12 +241,17 @@ func BuildFaucetClaim(networkByte uint8, intentJSON string) (*Handle, string, er
 // invalidated regardless of outcome — callers must not reuse or free it.
 func ApplyFetchedSubstates(h *Handle, fetchedJSON string) (*Handle, string, error) {
 	if err := ensureABI(); err != nil {
+		FreeHandle(h)
 		return nil, "", err
 	}
 	if h == nil || h.ptr == nil {
 		return nil, "", &Error{Code: "INTERNAL", Message: "ApplyFetchedSubstates called with a nil/consumed handle"}
 	}
-	cFetched := C.CString(fetchedJSON)
+	cFetched, err := cString(fetchedJSON, "fetched_json", "PARSE")
+	if err != nil {
+		FreeHandle(h)
+		return nil, "", err
+	}
 	defer C.free(unsafe.Pointer(cFetched))
 
 	ptr := h.ptr
@@ -250,12 +271,17 @@ func ApplyFetchedSubstates(h *Handle, fetchedJSON string) (*Handle, string, erro
 // No handle is returned. The input Handle is invalidated regardless of outcome.
 func SealAndEncode(h *Handle, keysJSON string) (string, error) {
 	if err := ensureABI(); err != nil {
+		FreeHandle(h)
 		return "", err
 	}
 	if h == nil || h.ptr == nil {
 		return "", &Error{Code: "INTERNAL", Message: "SealAndEncode called with a nil/consumed handle"}
 	}
-	cKeys := C.CString(keysJSON)
+	cKeys, err := cString(keysJSON, "keys_json", "PARSE")
+	if err != nil {
+		FreeHandle(h)
+		return "", err
+	}
 	defer C.free(unsafe.Pointer(cKeys))
 
 	ptr := h.ptr
@@ -273,7 +299,10 @@ func ParseFinalizedResult(rawJSON string) (string, error) {
 	if err := ensureABI(); err != nil {
 		return "", err
 	}
-	cRaw := C.CString(rawJSON)
+	cRaw, err := cString(rawJSON, "raw_json", "PARSE")
+	if err != nil {
+		return "", err
+	}
 	defer C.free(unsafe.Pointer(cRaw))
 
 	env := consume(C.ootle_parse_finalized_result(cRaw))
@@ -328,7 +357,10 @@ func DeriveAccountKeyFromSeed(seedHex string) (string, error) {
 	if err := ensureABI(); err != nil {
 		return "", err
 	}
-	cSeed := C.CString(seedHex)
+	cSeed, err := cString(seedHex, "seed_hex", "PARSE")
+	if err != nil {
+		return "", err
+	}
 	defer C.free(unsafe.Pointer(cSeed))
 
 	env := consume(C.ootle_derive_account_key_from_seed(cSeed))
@@ -344,7 +376,10 @@ func DeriveViewKeyFromSeed(seedHex string) (string, error) {
 	if err := ensureABI(); err != nil {
 		return "", err
 	}
-	cSeed := C.CString(seedHex)
+	cSeed, err := cString(seedHex, "seed_hex", "PARSE")
+	if err != nil {
+		return "", err
+	}
 	defer C.free(unsafe.Pointer(cSeed))
 
 	env := consume(C.ootle_derive_view_key_from_seed(cSeed))
@@ -362,7 +397,10 @@ func DeriveAccountAddress(accountPublicKeyHex string) (string, error) {
 	if err := ensureABI(); err != nil {
 		return "", err
 	}
-	cPK := C.CString(accountPublicKeyHex)
+	cPK, err := cString(accountPublicKeyHex, "account_public_key_hex", "PARSE")
+	if err != nil {
+		return "", err
+	}
 	defer C.free(unsafe.Pointer(cPK))
 
 	env := consume(C.ootle_derive_account_address(cPK))
@@ -385,7 +423,10 @@ func ParseAddress(addressStr string) (string, error) {
 	if err := ensureABI(); err != nil {
 		return "", err
 	}
-	cAddr := C.CString(addressStr)
+	cAddr, err := cString(addressStr, "address_str", "PARSE")
+	if err != nil {
+		return "", err
+	}
 	defer C.free(unsafe.Pointer(cAddr))
 
 	env := consume(C.ootle_parse_address(cAddr))
@@ -404,11 +445,20 @@ func FormatIdentityAddress(networkByte uint8, accountKeyHex, viewOnlyKeyHex, des
 	if err := ensureABI(); err != nil {
 		return "", err
 	}
-	cAccount := C.CString(accountKeyHex)
+	cAccount, err := cString(accountKeyHex, "account_key_hex", "PARSE")
+	if err != nil {
+		return "", err
+	}
 	defer C.free(unsafe.Pointer(cAccount))
-	cView := C.CString(viewOnlyKeyHex)
+	cView, err := cString(viewOnlyKeyHex, "view_only_key_hex", "PARSE")
+	if err != nil {
+		return "", err
+	}
 	defer C.free(unsafe.Pointer(cView))
-	cTag := nullableCString(destinationTagHex)
+	cTag, err := nullableCString(destinationTagHex, "destination_tag_hex", "PARSE")
+	if err != nil {
+		return "", err
+	}
 	defer C.free(unsafe.Pointer(cTag))
 
 	env := consume(C.ootle_format_identity_address(C.uint8_t(networkByte), cAccount, cView, cTag))
@@ -418,14 +468,26 @@ func FormatIdentityAddress(networkByte uint8, accountKeyHex, viewOnlyKeyHex, des
 	return env.dataJSON, nil
 }
 
-// nullableCString marshals an optional string argument for a nullable C ABI parameter: "" maps to
-// a NULL pointer (the absent case), anything else to a C copy. C.free(NULL) is a no-op, so callers
-// defer the free unconditionally.
-func nullableCString(s string) *C.char {
-	if s == "" {
-		return nil
+// cString rejects interior NUL bytes (which C.CString would copy verbatim, letting CStr::from_ptr
+// silently truncate the argument at the first NUL) before allocating the C buffer.
+func cString(s, arg, errCode string) (*C.char, error) {
+	if strings.IndexByte(s, 0) >= 0 {
+		return nil, &Error{
+			Code:    errCode,
+			Message: fmt.Sprintf("argument `%s` must not contain a NUL byte", arg),
+		}
 	}
-	return C.CString(s)
+	return C.CString(s), nil
+}
+
+// nullableCString marshals an optional string argument for a nullable C ABI parameter: "" maps to
+// a NULL pointer (the absent case), anything else to a NUL-checked C copy. C.free(NULL) is a
+// no-op, so callers defer the free unconditionally.
+func nullableCString(s, arg, errCode string) (*C.char, error) {
+	if s == "" {
+		return nil, nil
+	}
+	return cString(s, arg, errCode)
 }
 
 // --- stealth send -----------------------------------------------------------------------
@@ -465,13 +527,25 @@ func BuildAndEncodeStealthTransfer(networkByte uint8, intentJSON, fetchedJSON, s
 	if err := ensureABI(); err != nil {
 		return "", err
 	}
-	cIntent := C.CString(intentJSON)
+	cIntent, err := cString(intentJSON, "intent_json", "PARSE")
+	if err != nil {
+		return "", err
+	}
 	defer C.free(unsafe.Pointer(cIntent))
-	cFetched := C.CString(fetchedJSON)
+	cFetched, err := cString(fetchedJSON, "fetched_json", "PARSE")
+	if err != nil {
+		return "", err
+	}
 	defer C.free(unsafe.Pointer(cFetched))
-	cSecrets := C.CString(spendSecretsJSON)
+	cSecrets, err := cString(spendSecretsJSON, "spend_secrets_json", "PARSE")
+	if err != nil {
+		return "", err
+	}
 	defer C.free(unsafe.Pointer(cSecrets))
-	cKeys := C.CString(keysJSON)
+	cKeys, err := cString(keysJSON, "keys_json", "PARSE")
+	if err != nil {
+		return "", err
+	}
 	defer C.free(unsafe.Pointer(cKeys))
 
 	env := consume(C.ootle_build_and_encode_stealth_transfer(C.uint8_t(networkByte), cIntent, cFetched, cSecrets, cKeys))
@@ -488,13 +562,25 @@ func BuildAndEncodeStealthTransferWithSeed(networkByte uint8, intentJSON, fetche
 	if err := ensureABI(); err != nil {
 		return "", err
 	}
-	cIntent := C.CString(intentJSON)
+	cIntent, err := cString(intentJSON, "intent_json", "PARSE")
+	if err != nil {
+		return "", err
+	}
 	defer C.free(unsafe.Pointer(cIntent))
-	cFetched := C.CString(fetchedJSON)
+	cFetched, err := cString(fetchedJSON, "fetched_json", "PARSE")
+	if err != nil {
+		return "", err
+	}
 	defer C.free(unsafe.Pointer(cFetched))
-	cSecrets := C.CString(spendSecretsJSON)
+	cSecrets, err := cString(spendSecretsJSON, "spend_secrets_json", "PARSE")
+	if err != nil {
+		return "", err
+	}
 	defer C.free(unsafe.Pointer(cSecrets))
-	cKeys := C.CString(keysJSON)
+	cKeys, err := cString(keysJSON, "keys_json", "PARSE")
+	if err != nil {
+		return "", err
+	}
 	defer C.free(unsafe.Pointer(cKeys))
 
 	env := consume(C.ootle_build_and_encode_stealth_transfer_with_seed(C.uint8_t(networkByte), cIntent, cFetched, cSecrets, cKeys))
@@ -517,7 +603,10 @@ func BuildStealthUnsigned(networkByte uint8, intentJSON string) (*StealthHandle,
 	if err := ensureABI(); err != nil {
 		return nil, "", err
 	}
-	cIntent := C.CString(intentJSON)
+	cIntent, err := cString(intentJSON, "intent_json", "PARSE")
+	if err != nil {
+		return nil, "", err
+	}
 	defer C.free(unsafe.Pointer(cIntent))
 
 	env := consume(C.ootle_build_stealth_unsigned(C.uint8_t(networkByte), cIntent))
@@ -537,9 +626,15 @@ func BuildStealthUnsignedWithSeed(networkByte uint8, intentJSON, seedHex string)
 	if err := ensureABI(); err != nil {
 		return nil, "", err
 	}
-	cIntent := C.CString(intentJSON)
+	cIntent, err := cString(intentJSON, "intent_json", "PARSE")
+	if err != nil {
+		return nil, "", err
+	}
 	defer C.free(unsafe.Pointer(cIntent))
-	cSeed := C.CString(seedHex)
+	cSeed, err := cString(seedHex, "seed_hex", "PARSE")
+	if err != nil {
+		return nil, "", err
+	}
 	defer C.free(unsafe.Pointer(cSeed))
 
 	env := consume(C.ootle_build_stealth_unsigned_with_seed(C.uint8_t(networkByte), cIntent, cSeed))
@@ -562,16 +657,29 @@ func BuildStealthUnsignedWithSeed(networkByte uint8, intentJSON, seedHex string)
 // regardless of outcome — callers must not reuse or free it.
 func ApplyFetchedSubstatesStealth(h *StealthHandle, networkByte uint8, fetchedJSON, spendSecretsJSON, keysJSON string) (*StealthHandle, string, error) {
 	if err := ensureABI(); err != nil {
+		FreeStealthHandle(h)
 		return nil, "", err
 	}
 	if h == nil || h.ptr == nil {
 		return nil, "", &Error{Code: "INTERNAL", Message: "ApplyFetchedSubstatesStealth called with a nil/consumed handle"}
 	}
-	cFetched := C.CString(fetchedJSON)
+	cFetched, err := cString(fetchedJSON, "fetched_json", "PARSE")
+	if err != nil {
+		FreeStealthHandle(h)
+		return nil, "", err
+	}
 	defer C.free(unsafe.Pointer(cFetched))
-	cSecrets := C.CString(spendSecretsJSON)
+	cSecrets, err := cString(spendSecretsJSON, "spend_secrets_json", "PARSE")
+	if err != nil {
+		FreeStealthHandle(h)
+		return nil, "", err
+	}
 	defer C.free(unsafe.Pointer(cSecrets))
-	cKeys := C.CString(keysJSON)
+	cKeys, err := cString(keysJSON, "keys_json", "PARSE")
+	if err != nil {
+		FreeStealthHandle(h)
+		return nil, "", err
+	}
 	defer C.free(unsafe.Pointer(cKeys))
 
 	ptr := h.ptr
@@ -593,12 +701,17 @@ func ApplyFetchedSubstatesStealth(h *StealthHandle, networkByte uint8, fetchedJS
 // StealthHandle is invalidated regardless of outcome — callers must not reuse or free it.
 func SealAndEncodeStealthTransfer(h *StealthHandle, networkByte uint8, keysJSON string) (string, error) {
 	if err := ensureABI(); err != nil {
+		FreeStealthHandle(h)
 		return "", err
 	}
 	if h == nil || h.ptr == nil {
 		return "", &Error{Code: "INTERNAL", Message: "SealAndEncodeStealthTransfer called with a nil/consumed handle"}
 	}
-	cKeys := C.CString(keysJSON)
+	cKeys, err := cString(keysJSON, "keys_json", "PARSE")
+	if err != nil {
+		FreeStealthHandle(h)
+		return "", err
+	}
 	defer C.free(unsafe.Pointer(cKeys))
 
 	ptr := h.ptr
@@ -626,9 +739,15 @@ func ScanStealthOutput(networkByte uint8, scanKeysJSON, outputJSON string) (stri
 	if err := ensureABI(); err != nil {
 		return "", err
 	}
-	cScanKeys := C.CString(scanKeysJSON)
+	cScanKeys, err := cString(scanKeysJSON, "scan_keys_json", "PARSE")
+	if err != nil {
+		return "", err
+	}
 	defer C.free(unsafe.Pointer(cScanKeys))
-	cOutput := C.CString(outputJSON)
+	cOutput, err := cString(outputJSON, "inbound_output_json", "PARSE")
+	if err != nil {
+		return "", err
+	}
 	defer C.free(unsafe.Pointer(cOutput))
 
 	env := consume(C.ootle_scan_stealth_output(C.uint8_t(networkByte), cScanKeys, cOutput))
@@ -648,9 +767,15 @@ func DecodeStealthUTXO(substateIDJSON, substateValueJSON string) (string, error)
 	if err := ensureABI(); err != nil {
 		return "", err
 	}
-	cID := C.CString(substateIDJSON)
+	cID, err := cString(substateIDJSON, "substate_id_json", "PARSE")
+	if err != nil {
+		return "", err
+	}
 	defer C.free(unsafe.Pointer(cID))
-	cValue := C.CString(substateValueJSON)
+	cValue, err := cString(substateValueJSON, "substate_value_json", "PARSE")
+	if err != nil {
+		return "", err
+	}
 	defer C.free(unsafe.Pointer(cValue))
 
 	env := consume(C.ootle_decode_stealth_utxo(cID, cValue))
@@ -670,11 +795,20 @@ func ScanStealthSubstate(networkByte uint8, scanKeysJSON, substateIDJSON, substa
 	if err := ensureABI(); err != nil {
 		return "", err
 	}
-	cScanKeys := C.CString(scanKeysJSON)
+	cScanKeys, err := cString(scanKeysJSON, "scan_keys_json", "PARSE")
+	if err != nil {
+		return "", err
+	}
 	defer C.free(unsafe.Pointer(cScanKeys))
-	cID := C.CString(substateIDJSON)
+	cID, err := cString(substateIDJSON, "substate_id_json", "PARSE")
+	if err != nil {
+		return "", err
+	}
 	defer C.free(unsafe.Pointer(cID))
-	cValue := C.CString(substateValueJSON)
+	cValue, err := cString(substateValueJSON, "substate_value_json", "PARSE")
+	if err != nil {
+		return "", err
+	}
 	defer C.free(unsafe.Pointer(cValue))
 
 	env := consume(C.ootle_scan_stealth_substate(C.uint8_t(networkByte), cScanKeys, cID, cValue))
@@ -698,7 +832,10 @@ func ValidateStealthTransfer(networkByte uint8, sealedHex string) (string, error
 	if err := ensureABI(); err != nil {
 		return "", err
 	}
-	cSealed := C.CString(sealedHex)
+	cSealed, err := cString(sealedHex, "sealed_encoded_transaction_hex", "PARSE")
+	if err != nil {
+		return "", err
+	}
 	defer C.free(unsafe.Pointer(cSealed))
 
 	env := consume(C.ootle_validate_stealth_transfer(C.uint8_t(networkByte), cSealed))
@@ -723,15 +860,21 @@ func BuildStealthOutputsStatementWithSeed(networkByte uint8, intentJSON, seedHex
 	if err := ensureABI(); err != nil {
 		return "", err
 	}
-	cIntent := C.CString(intentJSON)
-	defer C.free(unsafe.Pointer(cIntent))
-	cSeed := C.CString(seedHex)
-	defer C.free(unsafe.Pointer(cSeed))
-	var cReceiver *C.char
-	if revealedReceiverHex != "" {
-		cReceiver = C.CString(revealedReceiverHex)
-		defer C.free(unsafe.Pointer(cReceiver))
+	cIntent, err := cString(intentJSON, "intent_json", "PARSE")
+	if err != nil {
+		return "", err
 	}
+	defer C.free(unsafe.Pointer(cIntent))
+	cSeed, err := cString(seedHex, "seed_hex", "PARSE")
+	if err != nil {
+		return "", err
+	}
+	defer C.free(unsafe.Pointer(cSeed))
+	cReceiver, err := nullableCString(revealedReceiverHex, "revealed_receiver_hex", "PARSE")
+	if err != nil {
+		return "", err
+	}
+	defer C.free(unsafe.Pointer(cReceiver))
 
 	env := consume(C.ootle_build_stealth_outputs_statement_with_seed(C.uint8_t(networkByte), cIntent, cSeed, cReceiver))
 	if !env.ok {
@@ -749,7 +892,10 @@ func DecodeSubstate(substateValueJSON string) (string, error) {
 	if err := ensureABI(); err != nil {
 		return "", err
 	}
-	cValue := C.CString(substateValueJSON)
+	cValue, err := cString(substateValueJSON, "substate_value_json", "PARSE")
+	if err != nil {
+		return "", err
+	}
 	defer C.free(unsafe.Pointer(cValue))
 
 	env := consume(C.ootle_decode_substate(cValue))
@@ -771,9 +917,15 @@ func AccountBalances(accountSubstateJSON, vaultSubstatesJSON string) (string, er
 	if err := ensureABI(); err != nil {
 		return "", err
 	}
-	cAccount := C.CString(accountSubstateJSON)
+	cAccount, err := cString(accountSubstateJSON, "account_substate_json", "PARSE")
+	if err != nil {
+		return "", err
+	}
 	defer C.free(unsafe.Pointer(cAccount))
-	cVaults := C.CString(vaultSubstatesJSON)
+	cVaults, err := cString(vaultSubstatesJSON, "vault_substates_json", "PARSE")
+	if err != nil {
+		return "", err
+	}
 	defer C.free(unsafe.Pointer(cVaults))
 
 	env := consume(C.ootle_account_balances(cAccount, cVaults))
@@ -792,7 +944,10 @@ func AccountBalanceWants(accountSubstateJSON string) (string, error) {
 	if err := ensureABI(); err != nil {
 		return "", err
 	}
-	cAccount := C.CString(accountSubstateJSON)
+	cAccount, err := cString(accountSubstateJSON, "account_substate_json", "PARSE")
+	if err != nil {
+		return "", err
+	}
 	defer C.free(unsafe.Pointer(cAccount))
 
 	env := consume(C.ootle_account_balance_wants(cAccount))
@@ -827,9 +982,15 @@ func UnsignedRecordForCosign(h *Handle, authorizersJSON, mainSignerHex string) (
 	if h == nil || h.ptr == nil {
 		return "", &Error{Code: "INTERNAL", Message: "UnsignedRecordForCosign called with a nil/consumed handle"}
 	}
-	cAuthorizers := C.CString(authorizersJSON)
+	cAuthorizers, err := cString(authorizersJSON, "authorizers_json", "PARSE")
+	if err != nil {
+		return "", err
+	}
 	defer C.free(unsafe.Pointer(cAuthorizers))
-	cMainSigner := nullableCString(mainSignerHex)
+	cMainSigner, err := nullableCString(mainSignerHex, "main_signer_hex", "PARSE")
+	if err != nil {
+		return "", err
+	}
 	defer C.free(unsafe.Pointer(cMainSigner))
 	// Borrowing call — do NOT nil h.ptr (the handle survives for a later consume/free).
 	env := consume(C.ootle_unsigned_record_for_cosign(h.ptr, cAuthorizers, cMainSigner))
@@ -848,11 +1009,20 @@ func AddSignature(networkByte uint8, unsignedJSON, sealPublicKeyHex, signerSecre
 	if err := ensureABI(); err != nil {
 		return "", err
 	}
-	cUnsigned := C.CString(unsignedJSON)
+	cUnsigned, err := cString(unsignedJSON, "unsigned_json", "PARSE")
+	if err != nil {
+		return "", err
+	}
 	defer C.free(unsafe.Pointer(cUnsigned))
-	cSealPK := C.CString(sealPublicKeyHex)
+	cSealPK, err := cString(sealPublicKeyHex, "seal_public_key_hex", "PARSE")
+	if err != nil {
+		return "", err
+	}
 	defer C.free(unsafe.Pointer(cSealPK))
-	cSecret := C.CString(signerSecretHex)
+	cSecret, err := cString(signerSecretHex, "signer_secret_hex", "KEY")
+	if err != nil {
+		return "", err
+	}
 	defer C.free(unsafe.Pointer(cSecret))
 
 	env := consume(C.ootle_add_signature(C.uint8_t(networkByte), cUnsigned, cSealPK, cSecret))
@@ -871,16 +1041,29 @@ func AddSignature(networkByte uint8, unsignedJSON, sealPublicKeyHex, signerSecre
 // The bytes/id are not reproducible. The input Handle is invalidated regardless of outcome.
 func SealAndEncodeWithAuth(h *Handle, keysJSON, authorizationsJSON, mainSignerHex string) (string, error) {
 	if err := ensureABI(); err != nil {
+		FreeHandle(h)
 		return "", err
 	}
 	if h == nil || h.ptr == nil {
 		return "", &Error{Code: "INTERNAL", Message: "SealAndEncodeWithAuth called with a nil/consumed handle"}
 	}
-	cKeys := C.CString(keysJSON)
+	cKeys, err := cString(keysJSON, "keys_json", "PARSE")
+	if err != nil {
+		FreeHandle(h)
+		return "", err
+	}
 	defer C.free(unsafe.Pointer(cKeys))
-	cAuths := C.CString(authorizationsJSON)
+	cAuths, err := cString(authorizationsJSON, "authorizations_json", "PARSE")
+	if err != nil {
+		FreeHandle(h)
+		return "", err
+	}
 	defer C.free(unsafe.Pointer(cAuths))
-	cMainSigner := nullableCString(mainSignerHex)
+	cMainSigner, err := nullableCString(mainSignerHex, "main_signer_hex", "PARSE")
+	if err != nil {
+		FreeHandle(h)
+		return "", err
+	}
 	defer C.free(unsafe.Pointer(cMainSigner))
 
 	ptr := h.ptr
@@ -904,7 +1087,10 @@ func decodeServed(servedJSON string, decode func(*C.char) C.OotleResult) (string
 	if err := ensureABI(); err != nil {
 		return "", err
 	}
-	cServed := C.CString(servedJSON)
+	cServed, err := cString(servedJSON, "served_json", "PARSE")
+	if err != nil {
+		return "", err
+	}
 	defer C.free(unsafe.Pointer(cServed))
 
 	env := consume(decode(cServed))
