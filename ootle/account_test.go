@@ -2,6 +2,7 @@ package ootle
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -110,5 +111,60 @@ func TestDeriveAddress_BadHex(t *testing.T) {
 	}
 	if e.Code != "KEY" {
 		t.Errorf("DeriveAddress error code = %q, want KEY", e.Code)
+	}
+}
+
+// TestTariUnits_SaturatesOnUint64Overflow asserts Tari(whole) saturates at ^uint64(0) rather
+// than wrapping modulo 2^64 into a small µTari amount.
+func TestTariUnits_SaturatesOnUint64Overflow(t *testing.T) {
+	const maxUint64 = ^uint64(0)
+	const maxWhole = maxUint64 / 1_000_000
+
+	if got, want := Tari(maxWhole), maxWhole*1_000_000; got != want {
+		t.Fatalf("Tari(maxWhole) = %d, want %d", got, want)
+	}
+	if got := Tari(maxWhole + 1); got != maxUint64 {
+		t.Fatalf("Tari(maxWhole+1) = %d, want saturated %d (wrapped on overflow)", got, uint64(maxUint64))
+	}
+	if got := Tari(maxUint64); got != maxUint64 {
+		t.Fatalf("Tari(maxUint64) = %d, want saturated %d", got, uint64(maxUint64))
+	}
+}
+
+// TestAccountFormattingRedactsSecrets asserts formatting an Account via fmt (%s, %v, %+v, %#v)
+// never leaks raw AccountSecret or ViewSecret hex while preserving public identifiers.
+func TestAccountFormattingRedactsSecrets(t *testing.T) {
+	var seed [32]byte
+	for i := range seed {
+		seed[i] = byte(i + 9)
+	}
+	a, err := AccountFromSeed(seed)
+	if err != nil {
+		t.Fatalf("AccountFromSeed: %v", err)
+	}
+
+	formats := []string{
+		fmt.Sprint(a),
+		fmt.Sprintf("%s", a),
+		fmt.Sprintf("%v", a),
+		fmt.Sprintf("%+v", a),
+		fmt.Sprintf("%#v", a),
+	}
+	for _, rendered := range formats {
+		if strings.Contains(rendered, a.Keys.AccountSecret) {
+			t.Fatalf("formatted Account leaked AccountSecret: %s", rendered)
+		}
+		if strings.Contains(rendered, a.View.ViewSecret) {
+			t.Fatalf("formatted Account leaked ViewSecret: %s", rendered)
+		}
+		if !strings.Contains(rendered, a.Address) {
+			t.Errorf("formatted Account omitted Address %q: %s", a.Address, rendered)
+		}
+		if !strings.Contains(rendered, a.Keys.AccountPublicKey) {
+			t.Errorf("formatted Account omitted AccountPublicKey: %s", rendered)
+		}
+		if !strings.Contains(rendered, a.View.ViewPublicKey) {
+			t.Errorf("formatted Account omitted ViewPublicKey: %s", rendered)
+		}
 	}
 }

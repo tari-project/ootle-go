@@ -12,6 +12,7 @@ package ootle
 import (
 	"context"
 	"fmt"
+	"reflect"
 )
 
 // DefaultValidityEpochs is how far past the current epoch an unpinned MaxEpoch is settled
@@ -40,6 +41,22 @@ type epochProvider interface {
 	CurrentEpoch(ctx context.Context) (uint64, error)
 }
 
+// isNilEpochProvider reports whether ep is nil or wraps a nil concrete pointer/func/map/slice/chan
+// (for example (*transport.Client)(nil) passed to NewClient), which satisfies the interface type
+// assertion yet would panic on CurrentEpoch.
+func isNilEpochProvider(ep epochProvider) bool {
+	if ep == nil {
+		return true
+	}
+	v := reflect.ValueOf(ep)
+	switch v.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
+		return v.IsNil()
+	default:
+		return false
+	}
+}
+
 // settleMaxEpoch resolves an intent's mandatory max_epoch. A non-zero maxEpoch is the caller's
 // own pin and is returned unchanged; a zero one is settled from the transport to
 // max(current, minEpoch) + DefaultValidityEpochs. Without an epoch-capable transport a zero
@@ -51,12 +68,24 @@ func (c *Client) settleMaxEpoch(ctx context.Context, maxEpoch, minEpoch uint64) 
 		}
 		return maxEpoch, nil
 	}
-	ep, ok := c.transport.(epochProvider)
-	if !ok {
+	if c == nil || c.transport == nil {
 		return 0, &Error{
 			Code:    "VALIDATION",
 			Message: "intent has no MaxEpoch and the transport cannot read the current epoch: set MaxEpoch explicitly (it is mandatory since core 0.39.0)",
 		}
+	}
+	ep, ok := c.transport.(epochProvider)
+	if !ok || isNilEpochProvider(ep) {
+		return 0, &Error{
+			Code:    "VALIDATION",
+			Message: "intent has no MaxEpoch and the transport cannot read the current epoch: set MaxEpoch explicitly (it is mandatory since core 0.39.0)",
+		}
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return 0, err
 	}
 	current, err := ep.CurrentEpoch(ctx)
 	if err != nil {

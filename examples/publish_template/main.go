@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strings"
 
 	"github.com/tari-project/ootle-go/examples/internal/common"
 	"github.com/tari-project/ootle-go/ootle"
@@ -22,7 +23,7 @@ import (
 
 // Run publishes the WASM template named by OOTLE_TEMPLATE_WASM.
 func Run(ctx context.Context) error {
-	path := os.Getenv("OOTLE_TEMPLATE_WASM")
+	path := strings.TrimSpace(os.Getenv("OOTLE_TEMPLATE_WASM"))
 	if path == "" {
 		log.Print("set OOTLE_TEMPLATE_WASM to run publish_template")
 		return nil
@@ -49,6 +50,8 @@ func Run(ctx context.Context) error {
 	fee := uint64(ceilingFee)
 	if dr, err := client.SendInstructions(ctx, tx.Intent().AsDryRun(), sender.TransferKeys()); err != nil {
 		return fmt.Errorf("dry-run publish: %w", err)
+	} else if dr.Pending() {
+		return fmt.Errorf("dry-run publish is still pending (no outcome)")
 	} else if !dr.IsCommit() {
 		return fmt.Errorf("dry-run publish was not accepted: %+v", dr.RejectReason())
 	} else if est := dr.EstimatedFeeOr(0); est != 0 {

@@ -51,10 +51,18 @@ func Run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("dry-run: %w", err)
 	}
+	if dr.Pending() {
+		return fmt.Errorf("dry-run is still pending (no outcome)")
+	}
 	if !dr.IsCommit() {
 		return fmt.Errorf("dry-run did not commit: %+v", dr.RejectReason())
 	}
-	fmt.Printf("estimated fee = %d µTari\n", dr.EstimatedFeeOr(0))
+	est := dr.EstimatedFeeOr(0)
+	fmt.Printf("estimated fee = %d µTari\n", est)
+	if est > fee {
+		fee = est
+		transfer.Fee(fee)
+	}
 
 	senderBefore, err := common.BalanceU64(ctx, client, sender.Address, env.TariResource)
 	if err != nil {

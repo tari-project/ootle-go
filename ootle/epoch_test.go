@@ -5,6 +5,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/tari-project/ootle-go/transport"
 )
 
 // epochMockTransport is a mockTransport that also answers the optional epochProvider
@@ -186,5 +188,79 @@ func TestBuildAndEncodeStealthTransfer_RequiresMaxEpoch(t *testing.T) {
 	}
 	if !strings.Contains(oerr.Message, "MaxEpoch") {
 		t.Errorf("message = %q, want it to name MaxEpoch", oerr.Message)
+	}
+}
+
+type countingEpochTransport struct {
+	mockTransport
+	calls int
+	epoch uint64
+}
+
+func (m *countingEpochTransport) CurrentEpoch(ctx context.Context) (uint64, error) {
+	m.calls++
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	return m.epoch, nil
+}
+
+// A typed-nil *transport.Client satisfies epochProvider via method promotion, and a nil *Client
+// has no transport at all. Neither may panic with a nil-pointer dereference when settling an
+// unpinned MaxEpoch across any Client entry point.
+func TestSettleMaxEpoch_TypedNilTransportAndNilClientDoNotPanic(t *testing.T) {
+	var nilClient *Client
+	if _, err := nilClient.settleMaxEpoch(context.Background(), 0, 0); err == nil {
+		t.Fatal("nil *Client settleMaxEpoch(0) must return an error")
+	}
+
+	var typedNilTransport *transport.Client
+	c := NewClient(typedNilTransport, WithNetwork(NetworkLocalNet))
+
+	_, err := c.settleMaxEpoch(context.Background(), 0, 0)
+	var oerr *Error
+	if !errors.As(err, &oerr) || oerr.Code != "VALIDATION" {
+		t.Fatalf("typed-nil transport settleMaxEpoch err = %v, want VALIDATION *Error", err)
+	}
+
+	if _, err := c.SendPublicTransfer(context.Background(), PublicTransferIntent{}, PublicTransferKeys{}); !errors.As(err, &oerr) || oerr.Code != "VALIDATION" {
+		t.Fatalf("typed-nil transport SendPublicTransfer err = %v, want VALIDATION *Error", err)
+	}
+	if _, err := c.SendInstructions(context.Background(), GenericTransactionIntent{}, PublicTransferKeys{}); !errors.As(err, &oerr) || oerr.Code != "VALIDATION" {
+		t.Fatalf("typed-nil transport SendInstructions err = %v, want VALIDATION *Error", err)
+	}
+	if _, err := c.SendStealthTransfer(context.Background(), StealthTransferIntent{}, StealthProductionKeys{}); !errors.As(err, &oerr) || oerr.Code != "VALIDATION" {
+		t.Fatalf("typed-nil transport SendStealthTransfer err = %v, want VALIDATION *Error", err)
+	}
+	if _, err := c.PrepareCosign(context.Background(), PublicTransferIntent{}); !errors.As(err, &oerr) {
+		t.Fatalf("typed-nil transport PrepareCosign err = %v, want typed *Error", err)
+	}
+}
+
+// settleMaxEpoch normalizes a nil Context instead of panicking or failing inside net/http, and
+// short-circuits an already-cancelled Context before issuing an epoch round-trip.
+func TestSettleMaxEpoch_NilAndCancelledContext(t *testing.T) {
+	mock := &countingEpochTransport{epoch: 25}
+	c := NewClient(mock, WithNetwork(NetworkLocalNet))
+
+	//nolint:staticcheck // intentionally testing nil context defense
+	got, err := c.settleMaxEpoch(nil, 0, 0)
+	if err != nil {
+		t.Fatalf("settleMaxEpoch(nil ctx): %v", err)
+	}
+	if want := 25 + DefaultValidityEpochs; got != want {
+		t.Fatalf("MaxEpoch = %d, want %d", got, want)
+	}
+	if mock.calls != 1 {
+		t.Fatalf("CurrentEpoch calls = %d, want 1", mock.calls)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := c.settleMaxEpoch(ctx, 0, 0); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled ctx err = %v, want context.Canceled", err)
+	}
+	if mock.calls != 1 {
+		t.Fatalf("cancelled ctx still called CurrentEpoch (calls = %d, want 1)", mock.calls)
 	}
 }
