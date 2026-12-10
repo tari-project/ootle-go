@@ -1,6 +1,7 @@
 package ootle
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -141,20 +142,32 @@ func (m *StealthMemo) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
+	if len(raw) != 1 {
+		return &Error{Code: "ENCODING", Message: "StealthMemo JSON must have exactly one of Message or Bytes"}
+	}
 	if v, ok := raw["Message"]; ok {
+		if bytes.Equal(bytes.TrimSpace(v), []byte("null")) {
+			return &Error{Code: "ENCODING", Message: "StealthMemo Message cannot be null"}
+		}
 		var s string
 		if err := json.Unmarshal(v, &s); err != nil {
 			return err
 		}
-		m.Message = &s
+		*m = StealthMemo{Message: &s}
 		return nil
 	}
 	if v, ok := raw["Bytes"]; ok {
+		if bytes.Equal(bytes.TrimSpace(v), []byte("null")) {
+			return &Error{Code: "ENCODING", Message: "StealthMemo Bytes cannot be null"}
+		}
 		var b []byte
 		if err := json.Unmarshal(v, &b); err != nil {
 			return err
 		}
-		m.Bytes = b
+		if b == nil {
+			b = []byte{}
+		}
+		*m = StealthMemo{Bytes: b}
 		return nil
 	}
 	return &Error{Code: "ENCODING", Message: "StealthMemo JSON has neither Message nor Bytes"}
@@ -210,21 +223,28 @@ type intentWire struct {
 // into the on-wire input specs (the spend secrets are carried out-of-band; see
 // spendSecrets).
 func (i StealthTransferIntent) MarshalJSON() ([]byte, error) {
+	outputs := make([]StealthOutputSpec, len(i.Outputs))
+	copy(outputs, i.Outputs)
+	for idx := range outputs {
+		if outputs[idx].PayTo == "" {
+			outputs[idx].PayTo = PayToStealthPublicKey
+		}
+		if outputs[idx].ResourceAddress == "" {
+			outputs[idx].ResourceAddress = i.ResourceAddress
+		}
+	}
 	w := intentWire{
 		FromAccount:          i.FromAccount,
 		ResourceAddress:      i.ResourceAddress,
 		Fee:                  i.Fee,
 		Inputs:               make([]stealthInputSpec, len(i.Inputs)),
-		Outputs:              i.Outputs,
+		Outputs:              outputs,
 		RevealedInputAmount:  i.RevealedInputAmount,
 		RevealedOutputAmount: i.RevealedOutputAmount,
 		MinEpoch:             i.MinEpoch,
 		MaxEpoch:             i.MaxEpoch,
 		DryRun:               i.DryRun,
 		PayFeeFromRevealed:   i.PayFeeFromRevealed,
-	}
-	if w.Outputs == nil {
-		w.Outputs = []StealthOutputSpec{}
 	}
 	for n, in := range i.Inputs {
 		w.Inputs[n] = stealthInputSpec{Commitment: in.Commitment, OwnerAccountPK: in.OwnerAccountPublicKey}
