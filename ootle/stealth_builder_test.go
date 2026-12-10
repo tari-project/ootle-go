@@ -201,3 +201,102 @@ func TestStealthTransferBuilder_DryRunAndEpochs(t *testing.T) {
 		t.Fatalf("MaxEpoch = %v, want 9", intent.MaxEpoch)
 	}
 }
+
+func TestStealthTransferIntent_MarshalDefaultsPayToAndResource(t *testing.T) {
+	intent := StealthTransferIntent{
+		FromAccount:     "component_from",
+		ResourceAddress: "resource_tari",
+		Fee:             10,
+		Outputs: []StealthOutputSpec{
+			{
+				DestinationAccountPublicKey: "destacct",
+				DestinationViewPublicKey:    "destview",
+				Amount:                      100,
+			},
+		},
+		MaxEpoch: 5,
+	}
+	wire, err := json.Marshal(intent)
+	if err != nil {
+		t.Fatalf("marshal intent: %v", err)
+	}
+	var got struct {
+		Outputs []StealthOutputSpec `json:"outputs"`
+	}
+	if err := json.Unmarshal(wire, &got); err != nil {
+		t.Fatalf("unmarshal wire: %v", err)
+	}
+	if len(got.Outputs) != 1 {
+		t.Fatalf("outputs = %d, want 1", len(got.Outputs))
+	}
+	if got.Outputs[0].PayTo != PayToStealthPublicKey {
+		t.Fatalf("PayTo = %q, want %q", got.Outputs[0].PayTo, PayToStealthPublicKey)
+	}
+	if got.Outputs[0].ResourceAddress != "resource_tari" {
+		t.Fatalf("ResourceAddress = %q, want resource_tari", got.Outputs[0].ResourceAddress)
+	}
+	if intent.Outputs[0].PayTo != "" {
+		t.Fatal("MarshalJSON mutated caller's Outputs slice in place")
+	}
+}
+
+func TestStealthMemo_UnmarshalReuseAndNullRejection(t *testing.T) {
+	m := MessageMemo("initial")
+	if err := json.Unmarshal([]byte(`{"Bytes":[1,2,3]}`), m); err != nil {
+		t.Fatalf("unmarshal Bytes over existing MessageMemo: %v", err)
+	}
+	if m.Message != nil || !bytes.Equal(m.Bytes, []byte{1, 2, 3}) {
+		t.Fatalf("reused StealthMemo corrupted: %+v", m)
+	}
+	if _, err := json.Marshal(*m); err != nil {
+		t.Fatalf("re-marshal reused StealthMemo: %v", err)
+	}
+
+	for _, bad := range []string{
+		`{"Message":"a","Bytes":[1]}`,
+		`{"Message":null}`,
+		`{"Bytes":null}`,
+		`{}`,
+	} {
+		var tmp StealthMemo
+		err := json.Unmarshal([]byte(bad), &tmp)
+		var e *Error
+		if !errors.As(err, &e) || e.Code != "ENCODING" {
+			t.Fatalf("unmarshal(%s) error = %v, want *Error{Code:ENCODING}", bad, err)
+		}
+	}
+}
+
+func TestStealthTransferBuilder_ResourceMismatchAndU128(t *testing.T) {
+	wrongUTXO := InboundStealthOutput{Commitment: "abc", ResourceAddress: "resource_other"}
+	_, err := NewStealthTransfer("component_from", "resource_tari").
+		SpendUTXO(wrongUTXO, "owner", "secret", "utxo_resource_other_abc").
+		ToStealthOutput("recipacct", "recipview", 100).
+		PayFeeFromRevealed().
+		Intent(5)
+	var e *Error
+	if !errors.As(err, &e) || e.Code != "VALIDATION" {
+		t.Fatalf("cross-resource SpendUTXO error = %v, want *Error{Code:VALIDATION}", err)
+	}
+
+	_, err = NewStealthTransfer("component_from", "resource_tari").
+		SpendRevealedInput(100).
+		ToOutput(NewStealthOutput("recipacct", "recipview", 100, "resource_other")).
+		Intent(5)
+	if !errors.As(err, &e) || e.Code != "VALIDATION" {
+		t.Fatalf("cross-resource ToOutput error = %v, want *Error{Code:VALIDATION}", err)
+	}
+
+	bigAmt := U128{Hi: 5, Lo: 42}
+	intent, err := NewStealthTransfer("component_from", "resource_tari").
+		SpendRevealedInputU128(bigAmt).
+		ToOutput(NewStealthOutput("recipacct", "recipview", 0, "resource_tari").WithRevealedU128(bigAmt)).
+		ToRevealedOutputU128(bigAmt).
+		Intent(5)
+	if err != nil {
+		t.Fatalf("U128 builder Intent: %v", err)
+	}
+	if intent.RevealedInputAmount != bigAmt || intent.RevealedOutputAmount != bigAmt {
+		t.Fatalf("U128 amounts = (%s, %s), want %s", intent.RevealedInputAmount, intent.RevealedOutputAmount, bigAmt)
+	}
+}
