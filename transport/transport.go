@@ -31,6 +31,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -235,19 +236,32 @@ type resultResponse struct {
 
 // ---- the calls the two-phase flow needs ----
 
-// FetchSubstates implements Transport.FetchSubstates. It chunks ids at fetchChunk,
-// POSTs each chunk to /substates/fetch, and merges the responses into a single slice
-// of FetchedSubstate. The order follows the input ids (then chunk order); substates the
-// indexer omits are simply absent (no error). The reshape from the indexer's
-// { version, substate } map to FetchedSubstate is trivial field renaming only.
+// FetchSubstates implements Transport.FetchSubstates. It deduplicates ids (preserving
+// first-seen order), chunks them at fetchChunk, POSTs each chunk to /substates/fetch, and
+// merges the responses into a single slice of FetchedSubstate. Substates the indexer omits
+// are simply absent (no error). The reshape from the indexer's { version, value } map to
+// FetchedSubstate is trivial field renaming only.
 func (c *Client) FetchSubstates(ctx context.Context, ids []string) ([]FetchedSubstate, error) {
-	out := make([]FetchedSubstate, 0, len(ids))
-	for start := 0; start < len(ids); start += fetchChunk {
-		end := start + fetchChunk
-		if end > len(ids) {
-			end = len(ids)
+	unique := make([]string, 0, len(ids))
+	seen := make(map[string]struct{}, len(ids))
+	for i, id := range ids {
+		if strings.TrimSpace(id) == "" {
+			return nil, fmt.Errorf("transport: fetch substates: empty substate id at index %d", i)
 		}
-		chunk := ids[start:end]
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		unique = append(unique, id)
+	}
+
+	out := make([]FetchedSubstate, 0, len(unique))
+	for start := 0; start < len(unique); start += fetchChunk {
+		end := start + fetchChunk
+		if end > len(unique) {
+			end = len(unique)
+		}
+		chunk := unique[start:end]
 		body, err := json.Marshal(fetchRequest{Requests: chunk, CachedOnly: false})
 		if err != nil {
 			return nil, fmt.Errorf("transport: marshal fetch request: %w", err)
@@ -267,6 +281,9 @@ func (c *Client) FetchSubstates(ctx context.Context, ids []string) ([]FetchedSub
 			if !ok {
 				continue
 			}
+			if isNullOrEmptyJSON(sub.Value) {
+				return nil, fmt.Errorf("transport: decode /substates/fetch response: substate %q missing value", id)
+			}
 			out = append(out, FetchedSubstate{
 				SubstateID:    id,
 				Version:       sub.Version,
@@ -283,6 +300,9 @@ func (c *Client) FetchSubstates(ctx context.Context, ids []string) ([]FetchedSub
 // this client never makes) also maps to (nil, nil). The returned FetchedSubstate carries the
 // base64 CBOR value verbatim for the core to decode.
 func (c *Client) FetchSubstate(ctx context.Context, id string) (*FetchedSubstate, error) {
+	if strings.TrimSpace(id) == "" {
+		return nil, errors.New("transport: fetch substate: empty substate id")
+	}
 	path := "/substates/" + url.PathEscape(id)
 	raw, err := c.do(ctx, http.MethodGet, path, nil, true)
 	if err != nil {
@@ -301,6 +321,9 @@ func (c *Client) FetchSubstate(ctx context.Context, id string) (*FetchedSubstate
 		}
 		return nil, fmt.Errorf("transport: decode /substates/%s response: state is neither up nor down", id)
 	}
+	if isNullOrEmptyJSON(resp.State.Up.Substate) {
+		return nil, fmt.Errorf("transport: decode /substates/%s response: up state missing substate value", id)
+	}
 	return &FetchedSubstate{
 		SubstateID:    id,
 		Version:       resp.Version,
@@ -311,6 +334,9 @@ func (c *Client) FetchSubstate(ctx context.Context, id string) (*FetchedSubstate
 // Submit implements Transport.Submit: POST /transactions with the base64 envelope,
 // returning the transaction id. This is the only write call; it is never retried.
 func (c *Client) Submit(ctx context.Context, envelopeB64 string) (string, error) {
+	if strings.TrimSpace(envelopeB64) == "" {
+		return "", errors.New("transport: submit: empty transaction envelope")
+	}
 	body, err := json.Marshal(submitRequest{Transaction: envelopeB64})
 	if err != nil {
 		return "", fmt.Errorf("transport: marshal submit request: %w", err)
@@ -323,6 +349,9 @@ func (c *Client) Submit(ctx context.Context, envelopeB64 string) (string, error)
 	if err := json.Unmarshal(raw, &resp); err != nil {
 		return "", fmt.Errorf("transport: decode /transactions response: %w", err)
 	}
+	if strings.TrimSpace(resp.TransactionID) == "" {
+		return "", errors.New("transport: decode /transactions response: missing transaction_id")
+	}
 	return resp.TransactionID, nil
 }
 
@@ -331,6 +360,9 @@ func (c *Client) Submit(ctx context.Context, envelopeB64 string) (string, error)
 // SubmitTransactionDryRunResponse the core's parse_finalized_result decodes (it routes on
 // the top-level `result` key). Never retried.
 func (c *Client) SubmitDryRun(ctx context.Context, envelopeB64 string) (json.RawMessage, error) {
+	if strings.TrimSpace(envelopeB64) == "" {
+		return nil, errors.New("transport: submit dry-run: empty transaction envelope")
+	}
 	body, err := json.Marshal(submitRequest{Transaction: envelopeB64})
 	if err != nil {
 		return nil, fmt.Errorf("transport: marshal dry-run request: %w", err)
@@ -348,6 +380,9 @@ func (c *Client) SubmitDryRun(ctx context.Context, envelopeB64 string) (json.Raw
 // finalized flag is derived ONLY from the Pending-vs-not distinction (the "Pending"
 // JSON string); the body is never decoded here.
 func (c *Client) GetResult(ctx context.Context, txID string) (json.RawMessage, bool, error) {
+	if strings.TrimSpace(txID) == "" {
+		return nil, false, errors.New("transport: get result: empty transaction id")
+	}
 	path := "/transactions/" + url.PathEscape(txID) + "/result"
 	raw, err := c.do(ctx, http.MethodGet, path, nil, false)
 	if err != nil {
@@ -356,6 +391,9 @@ func (c *Client) GetResult(ctx context.Context, txID string) (json.RawMessage, b
 	var resp resultResponse
 	if err := json.Unmarshal(raw, &resp); err != nil {
 		return nil, false, fmt.Errorf("transport: decode /transactions/%s/result response: %w", txID, err)
+	}
+	if isNullOrEmptyJSON(resp.Result) {
+		return nil, false, fmt.Errorf("transport: decode /transactions/%s/result response: missing result", txID)
 	}
 	finalized := !isPending(resp.Result)
 	return resp.Result, finalized, nil
@@ -384,6 +422,12 @@ func (c *Client) WaitResult(ctx context.Context, txID string, interval time.Dura
 		case <-timer.C:
 		}
 	}
+}
+
+// isNullOrEmptyJSON reports whether raw is absent/blank or the JSON literal null.
+func isNullOrEmptyJSON(raw json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(raw)
+	return len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null"))
 }
 
 // isPending reports whether the raw IndexerTransactionFinalizedResult is the "Pending"
@@ -447,7 +491,7 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte, allow
 // (tari_indexer_client::types::GetEpochManagerStatsResponse). Only the current epoch is
 // decoded — the block height/hash are of no interest to the SDK.
 type epochStatsResponse struct {
-	CurrentEpoch uint64 `json:"current_epoch"`
+	CurrentEpoch *uint64 `json:"current_epoch"`
 }
 
 // CurrentEpoch returns the indexer's current epoch via GET /epoch-manager/stats. The
@@ -463,5 +507,8 @@ func (c *Client) CurrentEpoch(ctx context.Context) (uint64, error) {
 	if err := json.Unmarshal(raw, &resp); err != nil {
 		return 0, fmt.Errorf("transport: decode /epoch-manager/stats response: %w", err)
 	}
-	return resp.CurrentEpoch, nil
+	if resp.CurrentEpoch == nil {
+		return 0, errors.New("transport: decode /epoch-manager/stats response: missing current_epoch")
+	}
+	return *resp.CurrentEpoch, nil
 }
