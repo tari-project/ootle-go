@@ -28,6 +28,12 @@ func (o StealthOutputSpec) WithRevealed(amount uint64) StealthOutputSpec {
 	return o
 }
 
+// WithRevealedU128 sets the full 128-bit per-output revealed (plaintext) deposit, in µTari.
+func (o StealthOutputSpec) WithRevealedU128(amount U128) StealthOutputSpec {
+	o.RevealedAmount = amount
+	return o
+}
+
 // WithMemo attaches an optional encrypted memo.
 func (o StealthOutputSpec) WithMemo(m *StealthMemo) StealthOutputSpec {
 	o.Memo = m
@@ -69,6 +75,7 @@ type StealthTransferBuilder struct {
 	resource           string
 	fee                uint64
 	inputs             []StealthTransferInput
+	inputResources     []string
 	outputs            []StealthOutputSpec
 	revealedInput      U128
 	revealedOutput     U128
@@ -98,6 +105,12 @@ func (b *StealthTransferBuilder) SpendRevealedInput(amount uint64) *StealthTrans
 	return b
 }
 
+// SpendRevealedInputU128 adds a full 128-bit amount (µTari) to the revealed-input bucket.
+func (b *StealthTransferBuilder) SpendRevealedInputU128(amount U128) *StealthTransferBuilder {
+	b.revealedInput = b.addRevealedU128(b.revealedInput, amount)
+	return b
+}
+
 // SpendUTXO adds a confidential input, pulling the commitment from the decoded UTXO. The
 // caller supplies their own key context — owner account public key, spend secret, and the
 // canonical substate id (utxo_<resource>_<commitment>) to fetch — since the host derives no
@@ -109,6 +122,7 @@ func (b *StealthTransferBuilder) SpendUTXO(utxo InboundStealthOutput, ownerAccou
 		SpendSecret:           spendSecret,
 		UtxoSubstateID:        substateID,
 	})
+	b.inputResources = append(b.inputResources, utxo.ResourceAddress)
 	return b
 }
 
@@ -134,9 +148,19 @@ func (b *StealthTransferBuilder) ToRevealedOutput(amount uint64) *StealthTransfe
 	return b
 }
 
+// ToRevealedOutputU128 adds a full 128-bit amount (µTari) to the revealed-output bucket.
+func (b *StealthTransferBuilder) ToRevealedOutputU128(amount U128) *StealthTransferBuilder {
+	b.revealedOutput = b.addRevealedU128(b.revealedOutput, amount)
+	return b
+}
+
 // addRevealed adds amount to a revealed bucket, recording an overflow for Intent to report.
 func (b *StealthTransferBuilder) addRevealed(bucket U128, amount uint64) U128 {
-	sum, overflow := bucket.add(U128FromUint64(amount))
+	return b.addRevealedU128(bucket, U128FromUint64(amount))
+}
+
+func (b *StealthTransferBuilder) addRevealedU128(bucket U128, amount U128) U128 {
+	sum, overflow := bucket.add(amount)
 	b.revealedOverflow = b.revealedOverflow || overflow
 	return sum
 }
@@ -177,9 +201,23 @@ func (b *StealthTransferBuilder) DryRun() *StealthTransferBuilder {
 //   - a confidential-input spend with no revealed input must set PayFeeFromRevealed, or the
 //     account never signs the fee — a missing flag is an actionable VALIDATION error.
 func (b *StealthTransferBuilder) Intent(fee uint64) (StealthTransferIntent, error) {
+	for idx, inRes := range b.inputResources {
+		if inRes != "" && inRes != b.resource {
+			return StealthTransferIntent{}, &Error{
+				Code:    "VALIDATION",
+				Message: fmt.Sprintf("stealth input %d has resource %q, which does not match transfer resource %q", idx, inRes, b.resource),
+			}
+		}
+	}
 	var perOutputRevealed U128
 	overflow := b.revealedOverflow
-	for _, o := range b.outputs {
+	for idx, o := range b.outputs {
+		if o.ResourceAddress != "" && o.ResourceAddress != b.resource {
+			return StealthTransferIntent{}, &Error{
+				Code:    "VALIDATION",
+				Message: fmt.Sprintf("stealth output %d has resource %q, which does not match transfer resource %q", idx, o.ResourceAddress, b.resource),
+			}
+		}
 		var of bool
 		perOutputRevealed, of = perOutputRevealed.add(o.RevealedAmount)
 		overflow = overflow || of
