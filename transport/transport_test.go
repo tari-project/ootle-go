@@ -411,3 +411,165 @@ func TestCurrentEpochServerError(t *testing.T) {
 		t.Fatalf("err = %v, want a 500 *HTTPError", err)
 	}
 }
+
+func TestFetchSubstatesDeduplicatesPreservingOrder(t *testing.T) {
+	var gotReqs [][]string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req fetchRequest
+		decodeBody(t, r, &req)
+		gotReqs = append(gotReqs, req.Requests)
+		subs := map[string]indexerSubstate{}
+		for _, id := range req.Requests {
+			subs[id] = indexerSubstate{Version: 2, Value: json.RawMessage(`"` + id + `"`)}
+		}
+		writeJSON(t, w, fetchResponse{Substates: subs})
+	}))
+	defer srv.Close()
+
+	ids := []string{"component_a", "vault_b", "component_a", "resource_c", "vault_b"}
+	got, err := NewClient(srv.URL).FetchSubstates(context.Background(), ids)
+	if err != nil {
+		t.Fatalf("FetchSubstates: %v", err)
+	}
+	if len(gotReqs) != 1 || len(gotReqs[0]) != 3 {
+		t.Fatalf("requests sent = %v, want single chunk of 3 unique ids", gotReqs)
+	}
+	want := []string{"component_a", "vault_b", "resource_c"}
+	if len(got) != len(want) {
+		t.Fatalf("got %d substates, want %d", len(got), len(want))
+	}
+	for i, w := range want {
+		if got[i].SubstateID != w {
+			t.Errorf("got[%d].SubstateID = %q, want %q", i, got[i].SubstateID, w)
+		}
+	}
+}
+
+func TestFetchSubstatesRejectsEmptyIDAndMissingValue(t *testing.T) {
+	called := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		called = true
+		_, _ = io.WriteString(w, `{"substates":{"component_a":{"version":1,"value":null}}}`)
+	}))
+	defer srv.Close()
+
+	c := NewClient(srv.URL)
+	if _, err := c.FetchSubstates(context.Background(), []string{"component_a", "  "}); err == nil {
+		t.Fatal("FetchSubstates with blank id succeeded, want error")
+	}
+	if called {
+		t.Fatal("blank id should fail before making an HTTP request")
+	}
+
+	if _, err := c.FetchSubstates(context.Background(), []string{"component_a"}); err == nil {
+		t.Fatal("FetchSubstates with null value succeeded, want decode error")
+	}
+}
+
+func TestFetchSubstateRejectsEmptyIDAndNullUpValue(t *testing.T) {
+	called := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		called = true
+		_, _ = io.WriteString(w, `{"version":1,"state":{"up":{}},"verified":true}`)
+	}))
+	defer srv.Close()
+
+	c := NewClient(srv.URL)
+	if _, err := c.FetchSubstate(context.Background(), " "); err == nil {
+		t.Fatal("FetchSubstate with blank id succeeded, want error")
+	}
+	if called {
+		t.Fatal("blank id should fail before making an HTTP request")
+	}
+
+	if _, err := c.FetchSubstate(context.Background(), "component_a"); err == nil {
+		t.Fatal("FetchSubstate with missing up.substate succeeded, want decode error")
+	}
+}
+
+func TestSubmitAndDryRunValidateInputsAndResponse(t *testing.T) {
+	called := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		called = true
+		_, _ = io.WriteString(w, `{}`)
+	}))
+	defer srv.Close()
+
+	c := NewClient(srv.URL)
+	if _, err := c.Submit(context.Background(), "  "); err == nil {
+		t.Fatal("Submit with blank envelope succeeded, want error")
+	}
+	if _, err := c.SubmitDryRun(context.Background(), ""); err == nil {
+		t.Fatal("SubmitDryRun with empty envelope succeeded, want error")
+	}
+	if called {
+		t.Fatal("blank envelope should fail before making an HTTP request")
+	}
+
+	if _, err := c.Submit(context.Background(), "AAEC"); err == nil {
+		t.Fatal("Submit with missing transaction_id succeeded, want decode error")
+	}
+}
+
+func TestGetResultRejectsEmptyTxIDAndNullOrMissingResult(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body string
+	}{
+		{name: "missing result field", body: `{}`},
+		{name: "null result field", body: `{"result":null}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, tc.body)
+			}))
+			defer srv.Close()
+
+			_, finalized, err := NewClient(srv.URL).GetResult(context.Background(), "tx_123")
+			if err == nil {
+				t.Fatalf("GetResult(%s) succeeded (finalized=%v), want error", tc.body, finalized)
+			}
+			if finalized {
+				t.Fatalf("GetResult(%s) returned finalized=true on error", tc.body)
+			}
+		})
+	}
+
+	called := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		called = true
+		_, _ = io.WriteString(w, `{"result":"Pending"}`)
+	}))
+	defer srv.Close()
+	if _, _, err := NewClient(srv.URL).GetResult(context.Background(), " "); err == nil {
+		t.Fatal("GetResult with blank txID succeeded, want error")
+	}
+	if called {
+		t.Fatal("blank txID should fail before making an HTTP request")
+	}
+}
+
+func TestCurrentEpochRejectsMissingOrNullAndAcceptsZero(t *testing.T) {
+	for _, body := range []string{`{}`, `{"current_epoch":null}`} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = io.WriteString(w, body)
+		}))
+		_, err := NewClient(srv.URL).CurrentEpoch(context.Background())
+		srv.Close()
+		if err == nil {
+			t.Fatalf("CurrentEpoch(%s) succeeded, want decode error", body)
+		}
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"current_epoch":0}`)
+	}))
+	defer srv.Close()
+	epoch, err := NewClient(srv.URL).CurrentEpoch(context.Background())
+	if err != nil {
+		t.Fatalf("CurrentEpoch(0) returned error: %v", err)
+	}
+	if epoch != 0 {
+		t.Fatalf("CurrentEpoch(0) = %d, want 0", epoch)
+	}
+}
