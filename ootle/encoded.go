@@ -48,7 +48,11 @@ func DecodeEvent(served json.RawMessage) (DecodedEvent, error) {
 	if err := json.Unmarshal([]byte(dataJSON), &wire); err != nil {
 		return DecodedEvent{}, &Error{Code: "ENCODING", Message: fmt.Sprintf("unmarshal decoded event: %v", err)}
 	}
-	out := DecodedEvent{TemplateAddress: wire.TemplateAddress, Topic: wire.Topic, Payload: wire.Payload}
+	payload := wire.Payload
+	if len(payload) == 0 {
+		payload = nil
+	}
+	out := DecodedEvent{TemplateAddress: wire.TemplateAddress, Topic: wire.Topic, Payload: payload}
 	if wire.SubstateID != nil {
 		out.SubstateID = *wire.SubstateID
 	}

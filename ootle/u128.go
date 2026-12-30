@@ -1,6 +1,10 @@
 package ootle
 
 import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"math/big"
 	"math/bits"
 )
@@ -48,4 +52,51 @@ func (u U128) add(v U128) (U128, bool) {
 	lo, carry := bits.Add64(u.Lo, v.Lo, 0)
 	hi, overflow := bits.Add64(u.Hi, v.Hi, carry)
 	return U128{Hi: hi, Lo: lo}, overflow != 0
+}
+
+// UnmarshalJSON decodes the core's {"hi": <u64>, "lo": <u64>} shape strictly, requiring both
+// words as non-null u64 integers and assigning atomically so a reused U128 never retains stale bits.
+func (u *U128) UnmarshalJSON(data []byte) error {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	if raw == nil {
+		return errors.New("ootle: U128 JSON cannot be null")
+	}
+	if len(raw) != 2 {
+		return errors.New("ootle: U128 JSON must contain exactly \"hi\" and \"lo\"")
+	}
+	hiRaw, okHi := raw["hi"]
+	loRaw, okLo := raw["lo"]
+	if !okHi || !okLo {
+		return errors.New("ootle: U128 JSON requires both \"hi\" and \"lo\" fields")
+	}
+	hi, err := parseU64JSONWord(hiRaw, "hi")
+	if err != nil {
+		return err
+	}
+	lo, err := parseU64JSONWord(loRaw, "lo")
+	if err != nil {
+		return err
+	}
+	*u = U128{Hi: hi, Lo: lo}
+	return nil
+}
+
+func parseU64JSONWord(raw json.RawMessage, field string) (uint64, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return 0, fmt.Errorf("ootle: U128.%s cannot be null", field)
+	}
+	for _, b := range trimmed {
+		if b < '0' || b > '9' {
+			return 0, fmt.Errorf("ootle: U128.%s must be a base-10 uint64 integer", field)
+		}
+	}
+	var v uint64
+	if err := json.Unmarshal(trimmed, &v); err != nil {
+		return 0, fmt.Errorf("ootle: U128.%s: %w", field, err)
+	}
+	return v, nil
 }
