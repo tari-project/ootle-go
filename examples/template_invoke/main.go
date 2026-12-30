@@ -22,9 +22,11 @@ package main
 
 import (
 	"context"
+	"encoding/hex"
 	"fmt"
 	"log"
 	"os"
+	"strings"
 
 	"github.com/tari-project/ootle-go/examples/internal/common"
 	"github.com/tari-project/ootle-go/ootle"
@@ -32,8 +34,8 @@ import (
 
 // Run instantiates (or attaches to) a stablecoin component and calls total_supply().
 func Run(ctx context.Context) error {
-	tmpl := os.Getenv("OOTLE_STABLECOIN_TEMPLATE")
-	comp := os.Getenv("OOTLE_STABLECOIN_COMPONENT")
+	tmpl := strings.TrimSpace(os.Getenv("OOTLE_STABLECOIN_TEMPLATE"))
+	comp := strings.TrimSpace(os.Getenv("OOTLE_STABLECOIN_COMPONENT"))
 	if tmpl == "" && comp == "" {
 		log.Print("set OOTLE_STABLECOIN_TEMPLATE or OOTLE_STABLECOIN_COMPONENT to run template_invoke")
 		return nil
@@ -49,6 +51,10 @@ func Run(ctx context.Context) error {
 	if component == "" {
 		// instantiate path: construct the component, deposit the returned admin badge into
 		// the sender's account, then take the new component_ out of the diff.
+		viewKeyBytes, err := hex.DecodeString(sender.View.ViewPublicKey)
+		if err != nil || len(viewKeyBytes) != 32 {
+			return fmt.Errorf("decode sender view public key: %w", err)
+		}
 		const badge = "admin_badge"
 		// instantiate(initial_supply: Amount, token_symbol: String, token_metadata: Metadata,
 		//             view_key: RistrettoPublicKeyBytes, enable_wrapped_token: bool)
@@ -58,7 +64,7 @@ func Run(ctx context.Context) error {
 				ootle.ArgAmount(1_000_000_000),
 				ootle.ArgString("OGO"),
 				ootle.ArgMetadata(map[string]string{"provider_name": "OotleGoExample"}),
-				ootle.ArgBytes(make([]byte, 32)), // 32-byte zero view key
+				ootle.ArgBytes(viewKeyBytes),
 				ootle.ArgBool(false),
 			).
 			SaveOutput(badge).

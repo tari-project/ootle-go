@@ -97,9 +97,13 @@ echo "==> Extracting ${BASE}"
 EXTRACT="${WORK}/extract"
 mkdir -p "${EXTRACT}"
 unzip -q "${ZIP}" -d "${EXTRACT}"
+if [[ -n "$(find "${EXTRACT}" -type l -print -quit)" ]]; then
+  echo "error: refusing archive containing symlinks: ${BASE}" >&2
+  exit 1
+fi
 
-LIB_SRC="$(find "${EXTRACT}" -name 'libootle_sdk_ffi_c.a' -print -quit)"
-HEADER_SRC="$(find "${EXTRACT}" -name 'ootle_sdk.h' -print -quit)"
+LIB_SRC="$(find "${EXTRACT}" -type f -name 'libootle_sdk_ffi_c.a' -print -quit)"
+HEADER_SRC="$(find "${EXTRACT}" -type f -name 'ootle_sdk.h' -print -quit)"
 [[ -f "${LIB_SRC}" ]]    || { echo "error: libootle_sdk_ffi_c.a not in ${BASE}" >&2; exit 1; }
 [[ -f "${HEADER_SRC}" ]] || { echo "error: ootle_sdk.h not in ${BASE}" >&2; exit 1; }
 
@@ -120,35 +124,50 @@ MIDDLE="${BASE#${CRATE}-}"; MIDDLE="${MIDDLE%-${TARI_PLATFORM}.zip}"
 CRATE_VERSION="${MIDDLE%-*}"
 SHORT_SHA="${MIDDLE##*-}"
 
+json_escape() {
+  local s="$1"
+  local esc=$'\033'
+  s="$(printf '%s' "${s}" | tr -d '\r' | sed -E "s/${esc}\\[[0-9;]*[A-Za-z]//g" | tr '\n\t' '  ' | LC_ALL=C tr -d '\000-\037')"
+  s="${s//\\/\\\\}"
+  s="${s//\"/\\\"}"
+  printf '%s' "${s}"
+}
+
 # The upstream zip's own provenance.json records the linker's real native-lib needs
 # (`cargo rustc -- --print native-static-libs`). Carry it through: it is the source the cgo
 # LDFLAGS in internal/cffi/cffi.go are derived from when a platform fails to link with
 # undefined symbols (see docs/native-lib.md). Strip CR + any ANSI colour the build captured.
-UPSTREAM_PROV="$(find "${EXTRACT}" -name 'provenance.json' -print -quit)"
+UPSTREAM_PROV="$(find "${EXTRACT}" -type f -name 'provenance.json' -print -quit)"
 NATIVE_LIBS=""
 if [[ -f "${UPSTREAM_PROV}" ]]; then
-  NATIVE_LIBS="$(sed -nE 's/.*"native_static_libs"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/p' "${UPSTREAM_PROV}" \
-    | tr -d '\r' | sed -E 's/\x1b\[[0-9;]*m//g' | head -n1)"
-  # Escape for embedding as a JSON string. The capture rules out a bare quote, but a mingw path
-  # can carry backslashes, which would otherwise emit invalid JSON into the committed provenance.
-  NATIVE_LIBS="${NATIVE_LIBS//\\/\\\\}"
-  NATIVE_LIBS="${NATIVE_LIBS//\"/\\\"}"
+  NATIVE_LIBS_RAW="$(sed -nE 's/.*"native_static_libs"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/p' "${UPSTREAM_PROV}" | head -n1)"
+  # Unescape already-escaped JSON backslashes once before re-escaping so round-tripping
+  # an upstream provenance.json does not double backslashes.
+  NATIVE_LIBS_RAW="${NATIVE_LIBS_RAW//\\\\/\\}"
+  NATIVE_LIBS="$(json_escape "${NATIVE_LIBS_RAW}")"
 fi
 
-ABI="$(sed -nE 's/.*ExpectedABIVersion[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "${REPO_DIR}/internal/cffi/cffi.go")"
+ABI="$(sed -nE 's/^[[:space:]]*const[[:space:]]+ExpectedABIVersion[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "${REPO_DIR}/internal/cffi/cffi.go" | head -n1)"
 [[ -n "${ABI}" ]] || { echo "error: could not extract ExpectedABIVersion from cffi.go" >&2; exit 1; }
+ABI="$(json_escape "${ABI}")"
+PLAT_JSON="$(json_escape "${PLAT}")"
+REPO_JSON="$(json_escape "${REPO}")"
+SHORT_SHA_JSON="$(json_escape "${SHORT_SHA}")"
+TAG_JSON="$(json_escape "${TAG}")"
+BASE_JSON="$(json_escape "${BASE}")"
+CRATE_VERSION_JSON="$(json_escape "${CRATE_VERSION}")"
 SIZE="$(wc -c < "${LIB_DEST}" | tr -d ' ')"
 SHA="$(sha256_of "${LIB_DEST}")"
 
 cat > "${PLAT_DIR}/provenance.json" <<EOF
 {
-  "platform": "${PLAT}",
+  "platform": "${PLAT_JSON}",
   "source": "release-asset",
-  "monorepo_remote": "https://github.com/${REPO}",
-  "monorepo_commit": "${SHORT_SHA}",
-  "release_tag": "${TAG}",
-  "asset": "${BASE}",
-  "crate_version": "${CRATE_VERSION}",
+  "monorepo_remote": "https://github.com/${REPO_JSON}",
+  "monorepo_commit": "${SHORT_SHA_JSON}",
+  "release_tag": "${TAG_JSON}",
+  "asset": "${BASE_JSON}",
+  "crate_version": "${CRATE_VERSION_JSON}",
   "abi": "${ABI}",
   "profile": "release",
   "strip": "(stripped upstream by tari-ootle ffi_libs.yml)",

@@ -1,5 +1,7 @@
 package ootle
 
+import "fmt"
+
 // Account is a complete account identity: an account keypair, its view keypair, and the
 // derived account component address. It bundles everything the Send* and scan paths need so
 // callers never hand-roll the hex-decode/derive dance or thread two keypairs by hand.
@@ -62,4 +64,21 @@ func (a Account) StealthKeys() StealthProductionKeys {
 // It holds no account secret, so a view-only wallet builds the same bundle.
 func (a Account) ScanKeys() StealthScanKeys {
 	return StealthScanKeys{ViewSecret: a.View.ViewSecret, AccountPublicKey: a.Keys.AccountPublicKey}
+}
+
+// String formats the public identity fields while redacting AccountSecret and ViewSecret
+// so accidental logging (%s, %v, %+v) never leaks raw private key hex.
+func (a Account) String() string {
+	return fmt.Sprintf(
+		"Account{Address:%s AccountPublicKey:%s ViewPublicKey:%s AccountSecret:[REDACTED] ViewSecret:[REDACTED]}",
+		a.Address, a.Keys.AccountPublicKey, a.View.ViewPublicKey,
+	)
+}
+
+// GoString redacts AccountSecret and ViewSecret when formatting with %#v.
+func (a Account) GoString() string {
+	return fmt.Sprintf(
+		"ootle.Account{Keys:ootle.AccountKeyPair{AccountSecret:\"[REDACTED]\", AccountPublicKey:%q}, View:ootle.ViewKeyPair{ViewSecret:\"[REDACTED]\", ViewPublicKey:%q}, Address:%q}",
+		a.Keys.AccountPublicKey, a.View.ViewPublicKey, a.Address,
+	)
 }

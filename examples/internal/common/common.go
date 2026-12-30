@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/tari-project/ootle-go/ootle"
@@ -44,12 +45,12 @@ func LoadEnv() Env {
 	return Env{
 		IndexerURL:   envOr("OOTLE_INDEXER_URL", transport.DefaultBaseURL),
 		Network:      ootle.Network(envOr("OOTLE_NETWORK", string(ootle.NetworkLocalNet))),
-		TariResource: os.Getenv("OOTLE_TARI_RESOURCE"),
+		TariResource: strings.TrimSpace(os.Getenv("OOTLE_TARI_RESOURCE")),
 	}
 }
 
 func envOr(key, def string) string {
-	if v := os.Getenv(key); v != "" {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
 		return v
 	}
 	return def
