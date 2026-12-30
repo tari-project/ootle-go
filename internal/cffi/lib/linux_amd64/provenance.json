@@ -2,14 +2,14 @@
   "platform": "linux_amd64",
   "source": "release-asset",
   "monorepo_remote": "https://github.com/tari-project/tari-ootle",
-  "monorepo_commit": "015986c",
-  "release_tag": "v0.57.0",
-  "asset": "ootle_sdk_ffi_c-0.57.0-015986c-linux-x86_64.zip",
-  "crate_version": "0.57.0",
-  "abi": "ootle-sdk-ffi-c/20",
+  "monorepo_commit": "5d88f71",
+  "release_tag": "v0.58.0",
+  "asset": "ootle_sdk_ffi_c-0.58.0-5d88f71-linux-x86_64.zip",
+  "crate_version": "0.58.0",
+  "abi": "ootle-sdk-ffi-c/21",
   "profile": "release",
   "strip": "(stripped upstream by tari-ootle ffi_libs.yml)",
   "native_static_libs": "-lgcc_s -lutil -lrt -lpthread -lm -ldl -lc",
-  "size_bytes": 61398214,
-  "sha256": "250bb67d7f35ff93d503be9942a4ec6547457bed96a6c6911073ec480d3934c2"
+  "size_bytes": 61808128,
+  "sha256": "aad53324867b8702d51cd05fad2a6aae205855ae7e22a07719ff4fcdefb57fd1"
 }

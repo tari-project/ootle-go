@@ -2,14 +2,14 @@
   "platform": "darwin_amd64",
   "source": "release-asset",
   "monorepo_remote": "https://github.com/tari-project/tari-ootle",
-  "monorepo_commit": "015986c",
-  "release_tag": "v0.57.0",
-  "asset": "ootle_sdk_ffi_c-0.57.0-015986c-macos-x86_64.zip",
-  "crate_version": "0.57.0",
-  "abi": "ootle-sdk-ffi-c/20",
+  "monorepo_commit": "5d88f71",
+  "release_tag": "v0.58.0",
+  "asset": "ootle_sdk_ffi_c-0.58.0-5d88f71-macos-x86_64.zip",
+  "crate_version": "0.58.0",
+  "abi": "ootle-sdk-ffi-c/21",
   "profile": "release",
   "strip": "(stripped upstream by tari-ootle ffi_libs.yml)",
   "native_static_libs": "-liconv -lSystem -lc -lm",
-  "size_bytes": 43471160,
-  "sha256": "374ba0ec155ea9bd110e49e432ae5c84f01f4f5cc88905339bc880c9905b7338"
+  "size_bytes": 43777024,
+  "sha256": "5c28c441aec78ff43ee5045285b651d2e2faa33105227eab7d4bb0e75e5cb6de"
 }
