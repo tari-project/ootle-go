@@ -201,3 +201,30 @@ func TestStealthTransferBuilder_DryRunAndEpochs(t *testing.T) {
 		t.Fatalf("MaxEpoch = %v, want 9", intent.MaxEpoch)
 	}
 }
+
+func TestStealthTransferBuilder_IntentDetachesBuilderState(t *testing.T) {
+	b := NewStealthTransfer("component_from", "resource_tari").
+		ToStealthOutput("recipacct", "recipview", 1000).
+		SpendRevealedInput(1000).
+		MinEpoch(3)
+
+	first, err := b.Intent(5)
+	if err != nil {
+		t.Fatalf("Intent: %v", err)
+	}
+
+	first.Outputs[0].Amount = 9999
+	*first.MinEpoch = 42
+
+	second, err := b.Intent(5)
+	if err != nil {
+		t.Fatalf("second Intent: %v", err)
+	}
+	if second.Outputs[0].Amount != 1000 {
+		t.Fatalf("builder output mutated via returned intent: got %d, want 1000", second.Outputs[0].Amount)
+	}
+	if second.MinEpoch == nil || *second.MinEpoch != 3 {
+		t.Fatalf("builder minEpoch mutated via returned intent: got %v, want 3", second.MinEpoch)
+	}
+}
+
