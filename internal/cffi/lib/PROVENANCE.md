@@ -6,8 +6,8 @@ from. See `docs/native-lib.md`.
 
 | Platform | Crate | ABI | Commit | Profile | Size | sha256 |
 |---|---|---|---|---|---|---|
-| darwin_amd64 | 0.57.0 | ootle-sdk-ffi-c/20 | 015986c | release | 41.5MB | 374ba0ec155ea9bd… |
-| darwin_arm64 | 0.57.0 | ootle-sdk-ffi-c/20 | 015986c | release | 39.2MB | d7d6c3593fd9188b… |
-| linux_amd64 | 0.57.0 | ootle-sdk-ffi-c/20 | 015986c | release | 58.6MB | 250bb67d7f35ff93… |
-| linux_arm64 | 0.57.0 | ootle-sdk-ffi-c/20 | 015986c | release | 57.7MB | 2d888f0c06b7c535… |
-| windows_amd64 | 0.57.0 | ootle-sdk-ffi-c/20 | 015986c | release | 43.3MB | 2deb0939d6c1f950… |
+| darwin_amd64 | 0.58.0 | ootle-sdk-ffi-c/21 | 5d88f71 | release | 41.7MB | 5c28c441aec78ff4… |
+| darwin_arm64 | 0.58.0 | ootle-sdk-ffi-c/21 | 5d88f71 | release | 39.4MB | 934654aebd54b5ac… |
+| linux_amd64 | 0.58.0 | ootle-sdk-ffi-c/21 | 5d88f71 | release | 58.9MB | aad53324867b8702… |
+| linux_arm64 | 0.58.0 | ootle-sdk-ffi-c/21 | 5d88f71 | release | 58MB | 317bb1a0c18a8df2… |
+| windows_amd64 | 0.58.0 | ootle-sdk-ffi-c/21 | 5d88f71 | release | 43.7MB | 2df61b6d40dabe70… |
